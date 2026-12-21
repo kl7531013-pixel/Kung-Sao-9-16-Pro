@@ -2,6 +2,7 @@
 package com.kungsao.pro
 
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -58,11 +59,15 @@ fun KungSaoScreen() {
     var showServer by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
+        ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
             videoUri = uri
-            videoName = uri.lastPathSegment ?: "វីដេអូដែលបានជ្រើសរើស"
+            videoName = runCatching {
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            }.getOrNull() ?: uri.lastPathSegment ?: "វីដេអូដែលបានជ្រើសរើស"
             status = "បានជ្រើសរើសវីដេអូរួចរាល់"
         }
     }
@@ -166,7 +171,7 @@ fun KungSaoScreen() {
 
                     Button(
                         onClick = {
-                            picker.launch(arrayOf("video/*"))
+                            picker.launch("video/*")
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
