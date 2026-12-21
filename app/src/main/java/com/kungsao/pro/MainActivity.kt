@@ -1,331 +1,158 @@
-
 package com.kungsao.pro
 
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
-private val Ink = Color(0xFF100B1C)
-private val Panel = Color(0xFF211632)
-private val Purple = Color(0xFFB66BFF)
-private val Cyan = Color(0xFF63E6E2)
+private val client = OkHttpClient.Builder()
+    .connectTimeout(60, TimeUnit.SECONDS)
+    .writeTimeout(30, TimeUnit.MINUTES)
+    .readTimeout(30, TimeUnit.MINUTES)
+    .callTimeout(3, TimeUnit.HOURS).build()
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            KungSaoScreen()
-        }
+        setContent { VideoTranslatorScreen() }
     }
 }
 
 @Composable
-fun KungSaoScreen() {
+fun VideoTranslatorScreen() {
     val context = LocalContext.current
-    var videoUri by remember { mutableStateOf<Uri?>(null) }
-    var videoName by remember {
-        mutableStateOf("មិនទាន់ជ្រើសរើសវីដេអូ")
-    }
-    var serverUrl by remember {
-        mutableStateOf("https://YOUR-SERVER.onrender.com")
-    }
-    var blur by remember { mutableFloatStateOf(98f) }
-    var recognition by remember { mutableFloatStateOf(80f) }
-    var overlayHeight by remember { mutableFloatStateOf(10f) }
+    val scope = rememberCoroutineScope()
+    var uri by remember { mutableStateOf<Uri?>(null) }
+    var name by remember { mutableStateOf("មិនទាន់ជ្រើសរើសវីដេអូ") }
+    var server by remember { mutableStateOf("https://YOUR-RENDER-SERVICE.onrender.com") }
     var status by remember { mutableStateOf("រង់ចាំវីដេអូ") }
-    var showServer by remember { mutableStateOf(false) }
+    var output by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
 
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            videoUri = uri
-            videoName = runCatching {
-                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getString(0) else null
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
+        if (picked != null) {
+            try { context.contentResolver.takePersistableUriPermission(picked, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            uri = picked
+            name = runCatching {
+                context.contentResolver.query(picked, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
                 }
-            }.getOrNull() ?: uri.lastPathSegment ?: "វីដេអូដែលបានជ្រើសរើស"
+            }.getOrNull() ?: picked.lastPathSegment ?: "video.mp4"
             status = "បានជ្រើសរើសវីដេអូរួចរាល់"
+            output = ""
         }
     }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Purple,
-            secondary = Cyan,
-            background = Ink,
-            surface = Panel
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Ink, Color(0xFF241238), Ink)
-                    )
-                )
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Column {
-                Text(
-                    "🎬 KUNG SAO",
-                    color = Cyan,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "កាត់វីដេអូ 9:16 ពេញ Pro",
-                    color = Color.White,
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    "Khmer AI Video Studio • Android",
-                    color = Color.LightGray,
-                    fontSize = 12.sp
-                )
-            }
-
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = Panel
-                ),
-                shape = RoundedCornerShape(22.dp)
-            ) {
-                Column(
-                    Modifier.padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(0.66f)
-                            .aspectRatio(9f / 16f)
-                            .background(
-                                Color(0xFF090710),
-                                RoundedCornerShape(16.dp)
-                            )
-                            .border(
-                                1.dp,
-                                Purple,
-                                RoundedCornerShape(16.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                Icons.Default.Movie,
-                                null,
-                                tint = Purple,
-                                modifier = Modifier.size(42.dp)
-                            )
-                            Text(
-                                if (videoUri == null)
-                                    "PREVIEW 9:16"
-                                else
-                                    "វីដេអូបានជ្រើសរើស",
-                                color = Color.White
-                            )
-                            Text(
-                                "9:16 FULL SCREEN",
-                                color = Cyan,
-                                fontSize = 10.sp
-                            )
+    Column(Modifier.fillMaxSize().background(Color(0xFF100B1C)).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("🎬 KUNG SAO 9:16 PRO", color = Color(0xFF63E6E2), fontSize = 23.sp)
+        Text("ជ្រើសរើសវីដេអូ និងបកប្រែជាភាសាខ្មែរ", color = Color.White)
+        Button(onClick = { picker.launch(arrayOf("video/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
+            Text("📂 ជ្រើសរើសវីដេអូពីទូរសព្ទ")
+        }
+        Text(name, color = Color.White)
+        OutlinedTextField(value = server, onValueChange = { server = it }, label = { Text("Render Backend URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(enabled = uri != null && !working, modifier = Modifier.fillMaxWidth(), onClick = {
+            val selected = uri ?: return@Button
+            val base = server.trim().trimEnd('/')
+            if (!base.startsWith("https://")) { status = "សូមបញ្ចូល HTTPS Server URL"; return@Button }
+            working = true
+            progress = 0.02f
+            output = ""
+            status = "កំពុងបញ្ជូនវីដេអូទៅ Server…"
+            scope.launch {
+                try {
+                    val jobId = withContext(Dispatchers.IO) {
+                        val mime = context.contentResolver.getType(selected) ?: "video/mp4"
+                        val body = object : RequestBody() {
+                            override fun contentType() = mime.toMediaType()
+                            override fun contentLength(): Long =
+                                context.contentResolver.query(selected, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                                    if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else -1L
+                                } ?: -1L
+                            override fun writeTo(sink: okio.BufferedSink) {
+                                val input = context.contentResolver.openInputStream(selected) ?: throw IOException("មិនអាចអានឯកសារវីដេអូបាន")
+                                input.use { sink.writeAll(okio.Okio.source(it)) }
+                            }
+                        }
+                        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+                            .addFormDataPart("video", name, body).build()
+                        val req = Request.Builder().url("$base/api/video/jobs").post(form).build()
+                        client.newCall(req).execute().use { response ->
+                            val txt = response.body?.string().orEmpty()
+                            if (!response.isSuccessful) throw IOException("Upload HTTP ${response.code}: $txt")
+                            JSONObject(txt).optString("jobId").takeIf { it.isNotBlank() } ?: throw IOException("Server មិនបានផ្ដល់ Job ID")
                         }
                     }
-
-                    Text(
-                        videoName,
-                        color = Color.LightGray,
-                        fontSize = 12.sp,
-                        maxLines = 1
-                    )
-
-                    Button(
-                        onClick = {
-                            picker.launch("video/*")
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.CloudUpload, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("ជ្រើសរើសវីដេអូ")
+                    status = "Upload រួចរាល់ • កំពុងបកប្រែ"
+                    var finished = false
+                    var tries = 0
+                    while (!finished && tries < 720) {
+                        delay(3000)
+                        tries++
+                        val txt = withContext(Dispatchers.IO) {
+                            val req = Request.Builder().url("$base/api/video/jobs/$jobId").get().build()
+                            client.newCall(req).execute().use { response ->
+                                val value = response.body?.string().orEmpty()
+                                if (!response.isSuccessful) throw IOException("Server HTTP ${response.code}: $value")
+                                value
+                            }
+                        }
+                        val json = JSONObject(txt)
+                        progress = json.optInt("progress", 0).coerceIn(0, 100) / 100f
+                        when (json.optString("status")) {
+                            "completed" -> {
+                                val segments = json.optJSONObject("result")?.optJSONArray("segments")
+                                val text = StringBuilder()
+                                if (segments != null) for (i in 0 until segments.length()) {
+                                    val seg = segments.optJSONObject(i) ?: continue
+                                    val khmer = seg.optString("khmer", "")
+                                    if (khmer.isNotBlank()) text.append("[${seg.optDouble("start")}s] $khmer\n")
+                                }
+                                output = text.toString().ifBlank { "Server មិនបានផ្ញើអត្ថបទបកប្រែមកទេ" }
+                                status = "បកប្រែអត្ថបទរួចរាល់"
+                                progress = 1f
+                                finished = true
+                            }
+                            "failed" -> throw IOException(json.optString("error", "បកប្រែបរាជ័យ"))
+                            else -> status = "កំពុងដំណើរការ… ${(progress * 100).toInt()}%"
+                        }
                     }
-                }
+                    if (!finished) throw IOException("អស់ពេលរង់ចាំលទ្ធផល")
+                } catch (e: Exception) {
+                    status = "កំហុស៖ ${e.message ?: "មិនស្គាល់"}"
+                } finally { working = false }
             }
-
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = Panel
-                ),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Column(
-                    Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Subtitles,
-                            null,
-                            tint = Cyan
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "បកប្រែ និងសំឡេងខ្មែរ",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Text(
-                        "ភាសាដែលត្រូវស្គាល់៖ ចិន • អង់គ្លេស • ថៃ • វៀតណាម • ជប៉ុន",
-                        color = Color.LightGray,
-                        fontSize = 12.sp
-                    )
-
-                    Text("ព្រិលអក្សរដើម: ${blur.toInt()}%", color = Color.White)
-                    Slider(
-                        value = blur,
-                        onValueChange = { blur = it },
-                        valueRange = 0f..100f
-                    )
-
-                    Text("ល្បឿនស្គាល់អក្សរ: ${recognition.toInt()}%", color = Color.White)
-                    Slider(
-                        value = recognition,
-                        onValueChange = { recognition = it },
-                        valueRange = 10f..100f
-                    )
-
-                    Text("កម្ពស់អក្សរខ្មែរ: ${overlayHeight.toInt()}%", color = Color.White)
-                    Slider(
-                        value = overlayHeight,
-                        onValueChange = { overlayHeight = it },
-                        valueRange = 4f..30f
-                    )
-
-                    Button(
-                        onClick = {
-                            status = if (videoUri == null)
-                                "សូមជ្រើសរើសវីដេអូជាមុន"
-                            else
-                                "មុខងារបកប្រែត្រូវការភ្ជាប់ Server"
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Purple
-                        )
-                    ) {
-                        Text("✨ បង្កើតសំឡេងខ្មែរ និងអក្សរខ្មែរស្វ័យប្រវត្តិ")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            status = "មុខងារទាញពី Server ត្រូវការភ្ជាប់ Server"
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("☁️ ទាញពី Server")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            status = "មុខងារដាក់ SRT មិនទាន់បានបង្កើត"
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("📥 ដាក់ .SRT")
-                    }
-
-                    Text(status, color = Cyan, fontSize = 12.sp)
-                }
-            }
-
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = Panel
-                ),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Column(
-                    Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Tune, null, tint = Cyan)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "ការកំណត់ Server",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { showServer = !showServer },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            if (showServer) "លាក់"
-                            else "កំណត់ URL Server"
-                        )
-                    }
-
-                    if (showServer) {
-                        OutlinedTextField(
-                            value = serverUrl,
-                            onValueChange = { serverUrl = it },
-                            label = { Text("Server URL") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-
-                        Text(
-                            "កុំដាក់ Gemini API Key នៅក្នុង APK។ រក្សា Key នៅ Server ដើម្បីការពារសុវត្ថិភាព។",
-                            color = Color.LightGray,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-
-            Text(
-                "Version 1.0 • Project starter",
-                color = Color.Gray,
-                fontSize = 11.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
+        }) { Text(if (working) "កំពុងបកប្រែ…" else "✨ ចាប់ផ្ដើមបកប្រែ") }
+        if (working) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        Text(status, color = Color(0xFF63E6E2))
+        if (output.isNotBlank()) {
+            Text("អត្ថបទខ្មែរ", color = Color.White, fontSize = 18.sp)
+            Text(output, color = Color.White)
         }
+        Text("ចំណាំ៖ API បច្ចុប្បន្នផ្ដល់អត្ថបទខ្មែរ និងពេលវេលាប៉ុណ្ណោះ។ មុខងារបង្កើតសំឡេងខ្មែរ និង MP4 ត្រូវការបន្ថែម TTS និង FFmpeg នៅ Backend។", color = Color.LightGray, fontSize = 12.sp)
     }
 }
