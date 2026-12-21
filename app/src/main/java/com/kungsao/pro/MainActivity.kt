@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun KungSaoScreen() {
+    val context = LocalContext.current
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var videoName by remember {
         mutableStateOf("មិនទាន់ជ្រើសរើសវីដេអូ")
@@ -64,7 +66,7 @@ fun KungSaoScreen() {
         if (uri != null) {
             videoUri = uri
             videoName = runCatching {
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) cursor.getString(0) else null
                 }
             }.getOrNull() ?: uri.lastPathSegment ?: "វីដេអូដែលបានជ្រើសរើស"
