@@ -26,6 +26,7 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import org.json.JSONObject
 import java.io.IOException
+import okio.source
 import java.util.concurrent.TimeUnit
 
 private val client = OkHttpClient.Builder()
@@ -95,7 +96,7 @@ fun VideoTranslatorScreen() {
                                 } ?: -1L
                             override fun writeTo(sink: okio.BufferedSink) {
                                 val input = context.contentResolver.openInputStream(selected) ?: throw IOException("មិនអាចអានឯកសារវីដេអូបាន")
-                                input.use { sink.writeAll(okio.Okio.source(it)) }
+                                input.use { stream -> sink.writeAll(stream.source()) }
                             }
                         }
                         val form = MultipartBody.Builder().setType(MultipartBody.FORM)
