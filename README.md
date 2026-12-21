@@ -1,24 +1,69 @@
-# Kung Sao 9:16 Pro — new project
+# Kung Sao 9:16 Pro
 
-This is a clean Android Studio starter project plus a separate Node.js backend. It is not connected to any previous app or repository.
+Android starter app and Node.js API for Khmer video translation.
 
-## Android app
-- Kotlin + Jetpack Compose
-- Android min SDK 26 (Android 8.0+), target SDK 35
-- Khmer UI scaffold, video picker, 9:16 preview frame, settings sliders
-- The current Translate / Server / SRT controls are UI placeholders until the video-processing pipeline is implemented and connected.
+## Current status
 
-## Backend
-1. Install Node.js 20+.
-2. `cd backend && npm install`
-3. Copy `.env.example` to `.env` and add Gemini keys as `GEMINI_API_KEY_1` through `_5`.
-4. `npm start`
-5. Check `/api/health` and POST `/api/translate` with `{ "text": "你好", "sourceLanguage": "Chinese" }`.
+- Android: Kotlin + Jetpack Compose starter UI, video picker and 9:16 preview.
+- Backend: text translation endpoint and asynchronous video analysis endpoint.
+- Video analysis currently returns a Khmer-translated transcript with timestamps and speaker/gender labels.
+- **This is not yet a complete dubbing/export pipeline.** Khmer speech generation, speaker-matched audio, audio/video mixing, subtitle burn-in, OCR text masking and final MP4 export still need implementation.
 
-Keep all Gemini keys on the server. Never place them in the Android app.
+## Backend setup
 
-## Build APK
-Open this folder in Android Studio, allow Gradle sync, then choose **Build > Build Bundle(s) / APK(s) > Build APK(s)**. The generated debug APK will be under `app/build/outputs/apk/debug/`.
+The backend files (`server.js`, `package.json`, and `.env.example`) are in the repository root. Do not run `cd backend`.
 
-## Not yet implemented
-Automatic OCR and text-region tracking/blur, full video upload/job queue, speech recognition, Khmer TTS, speaker matching, audio mixing, subtitle timing, SRT import, MP4 export and Android Downloads save. These need the server-side video pipeline and must be implemented and tested before this can be called a working dubbing app. This archive is the initial source scaffold, not a finished APK.
+Requirements: Node.js 20 or newer.
+
+1. Run `npm install`.
+2. Copy `.env.example` to `.env`.
+3. Add at least one Gemini API key as `GEMINI_API_KEY_1`. Optional additional keys: `GEMINI_API_KEY_2` through `GEMINI_API_KEY_5`.
+4. Run `npm start`.
+5. Open `/api/health` to check the service.
+
+Optional environment variable: `GEMINI_MODEL` (default: `gemini-2.5-flash`).
+
+Keep API keys on the server. Never put them in the Android app or commit the real `.env` file.
+
+## API
+
+### Health
+
+`GET /api/health`
+
+### Text translation
+
+`POST /api/translate`
+
+JSON body:
+
+```json
+{
+  "text": "你好",
+  "sourceLanguage": "Chinese"
+}
+```
+
+Returns a `translated` Khmer text field.
+
+### Video analysis
+
+`POST /api/video/jobs`
+
+Send multipart form data with the video in the `video` field. The endpoint returns a `jobId`. Poll `GET /api/video/jobs/:id` until the status is `completed` or `failed`. A completed result contains transcript segments and speaker/gender labels; it does not contain a dubbed MP4.
+
+The current upload limit is 200 MB per video. Processing depends on Gemini API availability, quotas and supported video formats.
+
+## Build the Android APK
+
+Open the repository in Android Studio, allow Gradle sync, then choose **Build > Build Bundle(s) / APK(s) > Build APK(s)**. The debug APK is normally generated at `app/build/outputs/apk/debug/`.
+
+## Roadmap
+
+1. Connect Android UI to the backend health, translation and video-job endpoints.
+2. Add Khmer TTS and speaker-to-voice assignment.
+3. Mix generated Khmer speech with video audio and preserve timing.
+4. Add subtitle rendering, OCR-based Chinese text masking/replacement and 9:16 MP4 export.
+5. Add reliable job persistence, file cleanup and Android Downloads saving.
+
+A successful backend health check or video analysis does not mean the final dubbing features are complete.
