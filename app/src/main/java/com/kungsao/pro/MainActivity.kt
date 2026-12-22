@@ -1,6 +1,8 @@
 package com.kungsao.pro
 
 import android.net.Uri
+import android.app.DownloadManager
+import android.os.Environment
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -142,7 +144,20 @@ fun VideoTranslatorScreen() {
                                     if (khmer.isNotBlank()) text.append("[${seg.optDouble("start")}s] $khmer\n")
                                 }
                                 output = text.toString().ifBlank { "Server មិនបានផ្ញើអត្ថបទបកប្រែមកទេ" }
-                                status = "បកប្រែអត្ថបទរួចរាល់"
+                                val downloadPath = json.optString("downloadUrl", "")
+                                if (downloadPath.isNotBlank()) {
+                                    val request = DownloadManager.Request(Uri.parse(base + downloadPath))
+                                        .setTitle("Kung Sao Khmer Dubbed MP4")
+                                        .setDescription("កំពុងទាញយកវីដេអូដែលបកប្រែជាខ្មែរ")
+                                        .setMimeType("video/mp4")
+                                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Kung-Sao-Khmer-Dubbed.mp4")
+                                    val manager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as DownloadManager
+                                    manager.enqueue(request)
+                                    status = "បង្កើត MP4 រួចហើយ • កំពុងទាញយកទៅ Downloads"
+                                } else {
+                                    status = "បកប្រែអត្ថបទរួចរាល់ ប៉ុន្តែ Server មិនបានផ្ញើតំណ MP4"
+                                }
                                 progress = 1f
                                 finished = true
                             }
