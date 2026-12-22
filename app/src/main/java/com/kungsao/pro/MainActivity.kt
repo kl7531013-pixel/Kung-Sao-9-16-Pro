@@ -92,37 +92,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** VideoView that keeps the complete source frame visible inside its parent. */
-private class FitVideoView(context: Context) : VideoView(context) {
-    private var sourceWidth = 0
-    private var sourceHeight = 0
-
-    fun setSourceSize(width: Int, height: Int) {
-        sourceWidth = width
-        sourceHeight = height
-        requestLayout()
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val maxWidth = View.MeasureSpec.getSize(widthMeasureSpec)
-        val maxHeight = View.MeasureSpec.getSize(heightMeasureSpec)
-        if (sourceWidth <= 0 || sourceHeight <= 0 || maxWidth <= 0 || maxHeight <= 0) {
-            setMeasuredDimension(maxWidth, maxHeight)
-            return
-        }
-        val scale = minOf(
-            maxWidth.toFloat() / sourceWidth.toFloat(),
-            maxHeight.toFloat() / sourceHeight.toFloat()
-        )
-        val fittedWidth = (sourceWidth * scale).toInt().coerceAtLeast(1)
-        val fittedHeight = (sourceHeight * scale).toInt().coerceAtLeast(1)
-        setMeasuredDimension(fittedWidth, fittedHeight)
-    }
-}
-
 @Composable
 private fun VideoPreview916(uri: Uri?) {
-    var videoView by remember { mutableStateOf<FitVideoView?>(null) }
+    var videoView by remember { mutableStateOf<VideoView?>(null) }
     var isReady by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var playerError by remember { mutableStateOf<String?>(null) }
@@ -156,13 +128,13 @@ private fun VideoPreview916(uri: Uri?) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
-                        FitVideoView(context).apply {
+                        VideoView(context).apply {
                             setBackgroundColor(android.graphics.Color.BLACK)
                             val controls = MediaController(context)
                             controls.setAnchorView(this)
                             setMediaController(controls)
                             setOnPreparedListener { mediaPlayer ->
-                                setSourceSize(mediaPlayer.videoWidth, mediaPlayer.videoHeight)
+                                requestLayout()
                                 isReady = true
                                 playerError = null
                             }
@@ -262,22 +234,16 @@ fun VideoTranslatorScreen() {
     var progress by remember { mutableFloatStateOf(0f) }
 
     val videoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = ActivityResultContracts.GetContent()
     ) { pickedUri ->
         if (pickedUri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    pickedUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {
-                // Some document providers do not support persistable grants.
-            }
             selectedUri = pickedUri
             selectedName = readDisplayName(context, pickedUri)
-            status = "បានជ្រើសរើសវីដេអូរួចរាល់"
+            status = "បានជ្រើសរើស៖ $selectedName • កំពុងរៀបចំ Preview"
             translatedText = ""
             progress = 0f
+        } else {
+            status = "មិនទាន់បានជ្រើសរើសវីដេអូ"
         }
     }
 
@@ -301,7 +267,7 @@ fun VideoTranslatorScreen() {
         )
 
         Button(
-            onClick = { videoPicker.launch(arrayOf("video/*")) },
+            onClick = { videoPicker.launch("video/*") },
             enabled = !working,
             modifier = Modifier.fillMaxWidth()
         ) {
