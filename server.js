@@ -27,9 +27,11 @@ const keys = [
 let keyCursor = 0;
 
 const jobs = new Map();
+const uploadDir = path.join(os.tmpdir(), 'kung-sao-uploads');
+fs.mkdirSync(uploadDir, { recursive: true });
 
 const upload = multer({
-  dest: path.join(os.tmpdir(), 'kung-sao-uploads'),
+  dest: uploadDir,
   limits: {
     fileSize: 200 * 1024 * 1024,
     files: 1
@@ -55,18 +57,23 @@ async function analyzeVideo(filePath, mimeType) {
 
   for (let attempt = 0; attempt < keys.length; attempt++) {
     let uploaded;
+    let ai;
 
     try {
-      const ai = getAI();
+      ai = getAI();
 
       uploaded = await ai.files.upload({
         file: filePath,
         config: { mimeType }
       });
 
+      const processingStartedAt = Date.now();
       while (uploaded.state?.toString() !== 'ACTIVE') {
         if (uploaded.state?.toString() === 'FAILED') {
           throw new Error('Gemini video processing failed');
+        }
+        if (Date.now() - processingStartedAt > 10 * 60 * 1000) {
+          throw new Error('Gemini video processing timed out after 10 minutes');
         }
 
         await new Promise(resolve => setTimeout(resolve, 5000));
@@ -129,11 +136,12 @@ Do not invent dialogue if speech is unclear.
     } catch (error) {
       lastError = error.message;
     } finally {
-      if (uploaded?.name) {
+      if (uploaded?.name && ai) {
         try {
-          const ai = getAI();
           await ai.files.delete({ name: uploaded.name });
-        } catch {}
+        } catch (cleanupError) {
+          console.warn('Gemini temporary file cleanup failed:', cleanupError.message);
+        }
       }
     }
   }
@@ -184,7 +192,12 @@ app.post('/api/translate', async (req, res) => {
 });
 
 // Upload and analyze video
-app.post('/api/video/jobs', upload.single('video'), async (req, res) => {
+app.post('/api/video/jobs', (req, res, next) => {
+  if (!keys.length) {
+    return res.status(503).json({ error: 'No Gemini API keys configured on the backend' });
+  }
+  next();
+}, upload.single('video'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({
       error: 'Video file is required. Use multipart field: video'
