@@ -1,182 +1,514 @@
 package com.kungsao.pro
 
-import android.net.Uri
 import android.app.DownloadManager
-import android.os.Environment
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.provider.OpenableColumns
+import android.view.View
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okio.IOException
 import org.json.JSONObject
-import java.io.IOException
 import java.io.File
-import okio.source
 import java.util.concurrent.TimeUnit
 
-private val client = OkHttpClient.Builder()
+private const val DEFAULT_BACKEND = "https://kung-sao-9-16-pro-g7us.onrender.com"
+private const val MAX_UPLOAD_BYTES = 200L * 1024L * 1024L
+
+private val httpClient: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(60, TimeUnit.SECONDS)
     .writeTimeout(30, TimeUnit.MINUTES)
     .readTimeout(30, TimeUnit.MINUTES)
-    .callTimeout(3, TimeUnit.HOURS).build()
+    .callTimeout(3, TimeUnit.HOURS)
+    .retryOnConnectionFailure(true)
+    .build()
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { VideoTranslatorScreen() }
+        window.statusBarColor = android.graphics.Color.rgb(16, 11, 28)
+        window.navigationBarColor = android.graphics.Color.rgb(16, 11, 28)
+        setContent {
+            MaterialTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color(0xFF100B1C)
+                ) {
+                    VideoTranslatorScreen()
+                }
+            }
+        }
     }
+}
+
+/** VideoView that keeps the complete source frame visible inside its parent. */
+private class FitVideoView(context: Context) : VideoView(context) {
+    private var sourceWidth = 0
+    private var sourceHeight = 0
+
+    fun setSourceSize(width: Int, height: Int) {
+        sourceWidth = width
+        sourceHeight = height
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val maxWidth = View.MeasureSpec.getSize(widthMeasureSpec)
+        val maxHeight = View.MeasureSpec.getSize(heightMeasureSpec)
+        if (sourceWidth <= 0 || sourceHeight <= 0 || maxWidth <= 0 || maxHeight <= 0) {
+            setMeasuredDimension(maxWidth, maxHeight)
+            return
+        }
+        val scale = minOf(
+            maxWidth.toFloat() / sourceWidth.toFloat(),
+            maxHeight.toFloat() / sourceHeight.toFloat()
+        )
+        val fittedWidth = (sourceWidth * scale).toInt().coerceAtLeast(1)
+        val fittedHeight = (sourceHeight * scale).toInt().coerceAtLeast(1)
+        setMeasuredDimension(fittedWidth, fittedHeight)
+    }
+}
+
+@Composable
+private fun VideoPreview916(uri: Uri?) {
+    var videoView by remember { mutableStateOf<FitVideoView?>(null) }
+    var isReady by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var playerError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(uri) {
+        onDispose {
+            videoView?.stopPlayback()
+            videoView = null
+            isReady = false
+            isPlaying = false
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "📱 មើលវីដេអូ 9:16 • បង្ហាញរូបភាពដើមទាំងមូល",
+            color = Color(0xFF63E6E2),
+            fontSize = 16.sp
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(9f / 16f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            if (uri == null) {
+                Text("សូមជ្រើសរើសវីដេអូជាមុន", color = Color.White)
+            } else {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        FitVideoView(context).apply {
+                            setBackgroundColor(android.graphics.Color.BLACK)
+                            val controls = MediaController(context)
+                            controls.setAnchorView(this)
+                            setMediaController(controls)
+                            setOnPreparedListener { mediaPlayer ->
+                                setSourceSize(mediaPlayer.videoWidth, mediaPlayer.videoHeight)
+                                isReady = true
+                                playerError = null
+                            }
+                            setOnCompletionListener { isPlaying = false }
+                            setOnErrorListener { _, what, extra ->
+                                isReady = false
+                                isPlaying = false
+                                playerError = "មិនអាចចាក់វីដេអូនេះបាន (កូដ $what/$extra)"
+                                true
+                            }
+                            setVideoURI(uri)
+                            videoView = this
+                        }
+                    },
+                    update = { view ->
+                        if (view.tag != uri.toString()) {
+                            view.tag = uri.toString()
+                            isReady = false
+                            isPlaying = false
+                            playerError = null
+                            view.setVideoURI(uri)
+                        }
+                    }
+                )
+            }
+        }
+        if (playerError != null) {
+            Text(playerError ?: "", color = Color(0xFFFF8A80), fontSize = 12.sp)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                modifier = Modifier.weight(1f),
+                enabled = uri != null && isReady,
+                onClick = {
+                    videoView?.let { player ->
+                        if (player.isPlaying) {
+                            player.pause()
+                            isPlaying = false
+                        } else {
+                            player.start()
+                            isPlaying = true
+                        }
+                    }
+                }
+            ) {
+                Text(if (isPlaying) "⏸ ផ្អាក" else "▶ ចាក់")
+            }
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                enabled = uri != null && isReady,
+                onClick = {
+                    videoView?.let { player ->
+                        player.seekTo((player.currentPosition - 5000).coerceAtLeast(0))
+                    }
+                }
+            ) { Text("⏪ 5 វិនាទី") }
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                enabled = uri != null && isReady,
+                onClick = {
+                    videoView?.let { player ->
+                        player.seekTo(player.currentPosition + 5000)
+                    }
+                }
+            ) { Text("⏩ 5 វិនាទី") }
+        }
+    }
+}
+
+private fun readDisplayName(context: Context, uri: Uri): String {
+    return try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
+            } ?: uri.lastPathSegment
+    } catch (_: Exception) {
+        uri.lastPathSegment
+    } ?: "video.mp4"
 }
 
 @Composable
 fun VideoTranslatorScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var uri by remember { mutableStateOf<Uri?>(null) }
-    var name by remember { mutableStateOf("មិនទាន់ជ្រើសរើសវីដេអូ") }
-    var server by remember { mutableStateOf("") }
+
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedName by remember { mutableStateOf("មិនទាន់ជ្រើសរើសវីដេអូ") }
+    var backendUrl by remember { mutableStateOf(DEFAULT_BACKEND) }
     var status by remember { mutableStateOf("រង់ចាំវីដេអូ") }
-    var output by remember { mutableStateOf("") }
+    var translatedText by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
-        if (picked != null) {
-            try { context.contentResolver.takePersistableUriPermission(picked, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-            uri = picked
-            name = runCatching {
-                context.contentResolver.query(picked, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else null
-                }
-            }.getOrNull() ?: picked.lastPathSegment ?: "video.mp4"
-            status = "បានជ្រើសរើសវីដេអូរួចរាល់ • ត្រៀម Upload"
-            output = ""
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    pickedUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Some document providers do not support persistable grants.
+            }
+            selectedUri = pickedUri
+            selectedName = readDisplayName(context, pickedUri)
+            status = "បានជ្រើសរើសវីដេអូរួចរាល់"
+            translatedText = ""
+            progress = 0f
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF100B1C)).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("🎬 KUNG SAO 9:16 PRO", color = Color(0xFF63E6E2), fontSize = 23.sp)
-        Text("ជ្រើសរើសវីដេអូ និងបកប្រែជាភាសាខ្មែរ", color = Color.White)
-        Button(onClick = { picker.launch(arrayOf("video/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF100B1C))
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            "🎬 KUNG SAO 9:16 PRO",
+            color = Color(0xFF63E6E2),
+            fontSize = 24.sp
+        )
+        Text(
+            "បកប្រែវីដេអូទៅជាភាសាខ្មែរ",
+            color = Color.White,
+            fontSize = 16.sp
+        )
+
+        Button(
+            onClick = { videoPicker.launch(arrayOf("video/*")) },
+            enabled = !working,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Text("📂 ជ្រើសរើសវីដេអូពីទូរសព្ទ")
         }
-        Text(name, color = Color.White)
-        OutlinedTextField(value = server, onValueChange = { server = it }, label = { Text("Render Backend URL (បញ្ចូល URL ពិត)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Button(enabled = uri != null && !working, modifier = Modifier.fillMaxWidth(), onClick = {
-            val selected = uri ?: return@Button
-            val base = server.trim().trimEnd('/')
-            if (!base.startsWith("https://") || base.contains("YOUR-") || base.contains("YOUR_SERVER")) { status = "សូមបញ្ចូល URL Backend HTTPS ពិតប្រាកដពី Render ជាមុន"; return@Button }
-            working = true
-            progress = 0.02f
-            output = ""
-            status = "កំពុងអានវីដេអូ និងបញ្ជូនទៅ Server… (សូមកុំបិទកម្មវិធី)"
-            scope.launch {
-                try {
-                    val jobId = withContext(Dispatchers.IO) {
-                        val mime = context.contentResolver.getType(selected)
-                            ?.takeIf { it.startsWith("video/") } ?: "video/mp4"
-                        val tempVideo = File.createTempFile("kung-sao-upload-", ".mp4", context.cacheDir)
-                        try {
-                            val input = context.contentResolver.openInputStream(selected)
-                                ?: throw IOException("Android មិនអាចអានវីដេអូនេះបាន។ សូមជ្រើសរើសវីដេអូម្តងទៀត។")
-                            input.use { source ->
-                                tempVideo.outputStream().use { target -> source.copyTo(target) }
-                            }
-                            if (tempVideo.length() == 0L) throw IOException("ឯកសារវីដេអូទទេ ឬមិនអាចអានបាន")
-                            if (tempVideo.length() > 200L * 1024L * 1024L) {
-                                throw IOException("វីដេអូធំពេក។ Backend បច្ចុប្បន្នកំណត់អតិបរមា 200 MB")
-                            }
-                            val body = tempVideo.asRequestBody(mime.toMediaType())
-                            val form = MultipartBody.Builder().setType(MultipartBody.FORM)
-                                .addFormDataPart("video", name, body).build()
-                            val req = Request.Builder().url("$base/api/video/jobs").post(form).build()
-                            client.newCall(req).execute().use { response ->
-                                val txt = response.body?.string().orEmpty()
-                                if (!response.isSuccessful) throw IOException("Upload បរាជ័យ (HTTP ${response.code}): $txt")
-                                JSONObject(txt).optString("jobId").takeIf { it.isNotBlank() }
-                                    ?: throw IOException("Server មិនបានផ្ដល់ Job ID")
-                            }
-                        } finally {
-                            tempVideo.delete()
-                        }
-                    }
-                    status = "Upload រួចរាល់ • កំពុងបកប្រែ"
-                    var finished = false
-                    var tries = 0
-                    while (!finished && tries < 720) {
-                        delay(3000)
-                        tries++
-                        val txt = withContext(Dispatchers.IO) {
-                            val req = Request.Builder().url("$base/api/video/jobs/$jobId").get().build()
-                            client.newCall(req).execute().use { response ->
-                                val value = response.body?.string().orEmpty()
-                                if (!response.isSuccessful) throw IOException("Server HTTP ${response.code}: $value")
-                                value
-                            }
-                        }
-                        val json = JSONObject(txt)
-                        progress = json.optInt("progress", 0).coerceIn(0, 100) / 100f
-                        when (json.optString("status")) {
-                            "completed" -> {
-                                val segments = json.optJSONObject("result")?.optJSONArray("segments")
-                                val text = StringBuilder()
-                                if (segments != null) for (i in 0 until segments.length()) {
-                                    val seg = segments.optJSONObject(i) ?: continue
-                                    val khmer = seg.optString("khmer", "")
-                                    if (khmer.isNotBlank()) text.append("[${seg.optDouble("start")}s] $khmer\n")
+
+        Text("ឯកសារ៖ $selectedName", color = Color.White, fontSize = 13.sp)
+        VideoPreview916(selectedUri)
+
+        OutlinedTextField(
+            value = backendUrl,
+            onValueChange = { backendUrl = it },
+            label = { Text("Render Backend URL") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Button(
+            onClick = {
+                val uriToUpload = selectedUri ?: return@Button
+                val baseUrl = backendUrl.trim().trimEnd('/')
+                if (!baseUrl.startsWith("https://")) {
+                    status = "សូមបញ្ចូល Render URL ដែលចាប់ផ្ដើមដោយ https://"
+                    return@Button
+                }
+
+                working = true
+                progress = 0.02f
+                translatedText = ""
+                status = "កំពុងរៀបចំឯកសារវីដេអូ…"
+
+                scope.launch {
+                    try {
+                        val jobId = withContext(Dispatchers.IO) {
+                            val mimeType = context.contentResolver.getType(uriToUpload)
+                                ?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+                            val uploadFile = File.createTempFile(
+                                "kung-sao-video-",
+                                ".mp4",
+                                context.cacheDir
+                            )
+                            try {
+                                val input = context.contentResolver.openInputStream(uriToUpload)
+                                    ?: throw IOException("មិនអាចបើកវីដេអូពីទូរសព្ទបានទេ")
+                                input.use { source ->
+                                    uploadFile.outputStream().use { target ->
+                                        source.copyTo(target)
+                                    }
                                 }
-                                output = text.toString().ifBlank { "Server មិនបានផ្ញើអត្ថបទបកប្រែមកទេ" }
-                                val downloadPath = json.optString("downloadUrl", "")
-                                if (downloadPath.isNotBlank()) {
-                                    val request = DownloadManager.Request(Uri.parse(base + downloadPath))
-                                        .setTitle("Kung Sao Khmer Dubbed MP4")
-                                        .setDescription("កំពុងទាញយកវីដេអូដែលបកប្រែជាខ្មែរ")
-                                        .setMimeType("video/mp4")
-                                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Kung-Sao-Khmer-Dubbed.mp4")
-                                    val manager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as DownloadManager
-                                    manager.enqueue(request)
-                                    status = "បង្កើត MP4 រួចហើយ • កំពុងទាញយកទៅ Downloads"
-                                } else {
-                                    status = "បកប្រែអត្ថបទរួចរាល់ ប៉ុន្តែ Server មិនបានផ្ញើតំណ MP4"
+
+                                if (!uploadFile.exists() || uploadFile.length() <= 0L) {
+                                    throw IOException("ឯកសារវីដេអូទទេ ឬមិនអាចអានបាន")
                                 }
-                                progress = 1f
-                                finished = true
+                                if (uploadFile.length() > MAX_UPLOAD_BYTES) {
+                                    throw IOException("វីដេអូធំជាង 200 MB។ សូមកាត់បន្ថយទំហំមុន Upload")
+                                }
+
+                                val requestBody = MultipartBody.Builder()
+                                    .setType(MultipartBody.FORM)
+                                    .addFormDataPart(
+                                        "video",
+                                        selectedName.replace(Regex("[\\r\\n\"]"), "_"),
+                                        uploadFile.asRequestBody(mimeType.toMediaType())
+                                    )
+                                    .build()
+
+                                val request = Request.Builder()
+                                    .url("$baseUrl/api/video/jobs")
+                                    .post(requestBody)
+                                    .build()
+
+                                httpClient.newCall(request).execute().use { response ->
+                                    val responseText = response.body?.string().orEmpty()
+                                    if (!response.isSuccessful) {
+                                        throw IOException("Upload HTTP ${response.code}: $responseText")
+                                    }
+                                    val responseJson = JSONObject(responseText)
+                                    responseJson.optString("jobId").takeIf { it.isNotBlank() }
+                                        ?: throw IOException("Server មិនបានផ្ញើ Job ID មកទេ")
+                                }
+                            } finally {
+                                uploadFile.delete()
                             }
-                            "failed" -> throw IOException(json.optString("error", "បកប្រែបរាជ័យ"))
-                            else -> status = "កំពុងដំណើរការ… ${(progress * 100).toInt()}%"
                         }
+
+                        status = "Upload រួចរាល់ • AI កំពុងវិភាគ និងបកប្រែ…"
+                        var completed = false
+                        var attempts = 0
+                        while (!completed && attempts < 14400) {
+                            delay(3000)
+                            attempts++
+
+                            val responseText = withContext(Dispatchers.IO) {
+                                val request = Request.Builder()
+                                    .url("$baseUrl/api/video/jobs/$jobId")
+                                    .get()
+                                    .build()
+                                httpClient.newCall(request).execute().use { response ->
+                                    val bodyText = response.body?.string().orEmpty()
+                                    if (!response.isSuccessful) {
+                                        throw IOException("ពិនិត្យស្ថានភាព HTTP ${response.code}: $bodyText")
+                                    }
+                                    bodyText
+                                }
+                            }
+
+                            val json = JSONObject(responseText)
+                            val serverProgress = json.optInt("progress", -1)
+                            if (serverProgress >= 0) {
+                                progress = (serverProgress.coerceIn(0, 100) / 100f)
+                            } else {
+                                progress = (progress + 0.005f).coerceAtMost(0.95f)
+                            }
+
+                            when (json.optString("status").lowercase()) {
+                                "completed" -> {
+                                    val result = json.optJSONObject("result")
+                                    val segments = result?.optJSONArray("segments")
+                                    val textBuilder = StringBuilder()
+                                    if (segments != null) {
+                                        for (index in 0 until segments.length()) {
+                                            val segment = segments.optJSONObject(index) ?: continue
+                                            val khmer = segment.optString("khmer", "").trim()
+                                            if (khmer.isNotEmpty()) {
+                                                val start = segment.optDouble("start", 0.0)
+                                                textBuilder.append("[")
+                                                    .append(String.format("%.1f", start))
+                                                    .append("s] ")
+                                                    .append(khmer)
+                                                    .append("\n")
+                                            }
+                                        }
+                                    }
+                                    translatedText = textBuilder.toString()
+                                        .ifBlank { "Server មិនបានផ្ញើអត្ថបទខ្មែរមកទេ" }
+
+                                    val downloadPath = json.optString("downloadUrl", "")
+                                    if (downloadPath.isNotBlank()) {
+                                        val downloadUrl = if (
+                                            downloadPath.startsWith("http://") ||
+                                            downloadPath.startsWith("https://")
+                                        ) downloadPath else "$baseUrl/${downloadPath.trimStart('/')}"
+                                        val downloadRequest = DownloadManager.Request(Uri.parse(downloadUrl))
+                                            .setTitle("Kung Sao Khmer Dubbed MP4")
+                                            .setDescription("កំពុងទាញយកវីដេអូបកប្រែជាខ្មែរ")
+                                            .setMimeType("video/mp4")
+                                            .setNotificationVisibility(
+                                                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                                            )
+                                            .setDestinationInExternalPublicDir(
+                                                Environment.DIRECTORY_DOWNLOADS,
+                                                "Kung-Sao-Khmer-Dubbed.mp4"
+                                            )
+                                        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                        manager.enqueue(downloadRequest)
+                                        status = "រួចរាល់ • MP4 កំពុងទាញយកទៅ Downloads"
+                                    } else {
+                                        status = "បកប្រែរួចរាល់ ប៉ុន្តែគ្មានតំណទាញយក MP4"
+                                    }
+                                    progress = 1f
+                                    completed = true
+                                }
+
+                                "failed" -> {
+                                    throw IOException(json.optString("error", "ដំណើរការបរាជ័យ"))
+                                }
+
+                                else -> {
+                                    status = "កំពុងបកប្រែវីដេអូ… ${(progress * 100).toInt()}%"
+                                }
+                            }
+                        }
+
+                        if (!completed) {
+                            throw IOException("អស់ពេលរង់ចាំលទ្ធផលពី Server")
+                        }
+                    } catch (error: Exception) {
+                        status = "មានបញ្ហា៖ ${error.message ?: "មិនស្គាល់មូលហេតុ"}"
+                    } finally {
+                        working = false
                     }
-                    if (!finished) throw IOException("អស់ពេលរង់ចាំលទ្ធផល")
-                } catch (e: Exception) {
-                    status = "កំហុស៖ ${e.message ?: "មិនស្គាល់"}"
-                } finally { working = false }
-            }
-        }) { Text(if (working) "កំពុងបកប្រែ…" else "✨ ចាប់ផ្ដើមបកប្រែ") }
-        if (working) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-        Text(status, color = Color(0xFF63E6E2))
-        if (output.isNotBlank()) {
-            Text("អត្ថបទខ្មែរ", color = Color.White, fontSize = 18.sp)
-            Text(output, color = Color.White)
+                }
+            },
+            enabled = selectedUri != null && !working,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (working) "កំពុងដំណើរការ…" else "✨ ចាប់ផ្ដើមបកប្រែវីដេអូ")
         }
-        Text("ចំណាំ៖ API បច្ចុប្បន្នផ្ដល់អត្ថបទខ្មែរ និងពេលវេលាប៉ុណ្ណោះ។ មុខងារបង្កើតសំឡេងខ្មែរ និង MP4 ត្រូវការបន្ថែម TTS និង FFmpeg នៅ Backend។", color = Color.LightGray, fontSize = 12.sp)
+
+        if (working) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("${(progress * 100).toInt()}%", color = Color.White)
+        }
+
+        Text(status, color = Color(0xFF63E6E2), fontSize = 14.sp)
+
+        if (translatedText.isNotBlank()) {
+            Text("អត្ថបទបកប្រែជាភាសាខ្មែរ", color = Color.White, fontSize = 18.sp)
+            Text(translatedText, color = Color.White, fontSize = 14.sp)
+        }
+
+        Text(
+            "ចំណាំ៖ កម្មវិធីនេះអាចជ្រើសរើស/មើលវីដេអូ និងផ្ញើទៅ Backend។ MP4 ដែលទាញយកបានអាស្រ័យលើការដំណើរការ TTS និង FFmpeg នៅ Server។ ការមើល 9:16 បង្ហាញរូបភាពដើមទាំងមូលដោយមិនកាត់ចេញ។",
+            color = Color.LightGray,
+            fontSize = 12.sp
+        )
     }
 }
