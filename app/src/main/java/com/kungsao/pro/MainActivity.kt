@@ -12,7 +12,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.activity.compose.setContent
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +58,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
-import okio.IOException
+import java.io.IOException
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -173,6 +173,7 @@ private fun VideoPreview916(uri: Uri?) {
                                 playerError = "មិនអាចចាក់វីដេអូនេះបាន (កូដ $what/$extra)"
                                 true
                             }
+                            tag = uri.toString()
                             setVideoURI(uri)
                             videoView = this
                         }
