@@ -343,6 +343,13 @@ app.use((error, _req, res, _next) => {
   });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Kung Sao Pro listening on ${PORT}`);
+const HOST = '0.0.0.0';
+const server = app.listen(PORT, HOST, () => {
+  const address = server.address();
+  console.log(`Kung Sao Pro backend READY at http://${HOST}:${address.port}`);
+  console.log(`Render PORT detected: ${process.env.PORT ? 'yes' : 'no'}; bound host: ${HOST}`);
+});
+server.on('error', error => {
+  console.error('HTTP server failed to bind:', error);
+  process.exit(1);
 });
