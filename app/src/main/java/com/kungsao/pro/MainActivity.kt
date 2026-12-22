@@ -24,8 +24,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.io.File
 import okio.source
 import java.util.concurrent.TimeUnit
 
@@ -48,7 +50,7 @@ fun VideoTranslatorScreen() {
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var name by remember { mutableStateOf("មិនទាន់ជ្រើសរើសវីដេអូ") }
-    var server by remember { mutableStateOf("https://kung-sao-9-16-pro.onrender.com") }
+    var server by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("រង់ចាំវីដេអូ") }
     var output by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
@@ -75,11 +77,11 @@ fun VideoTranslatorScreen() {
             Text("📂 ជ្រើសរើសវីដេអូពីទូរសព្ទ")
         }
         Text(name, color = Color.White)
-        OutlinedTextField(value = server, onValueChange = { server = it }, label = { Text("Render Backend URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = server, onValueChange = { server = it }, label = { Text("Render Backend URL (បញ្ចូល URL ពិត)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Button(enabled = uri != null && !working, modifier = Modifier.fillMaxWidth(), onClick = {
             val selected = uri ?: return@Button
             val base = server.trim().trimEnd('/')
-            if (!base.startsWith("https://") || base.contains("YOUR-") || base.contains("YOUR_SERVER")) { status = "សូមបញ្ចូល URL Backend HTTPS ពិតប្រាកដ"; return@Button }
+            if (!base.startsWith("https://") || base.contains("YOUR-") || base.contains("YOUR_SERVER")) { status = "សូមបញ្ចូល URL Backend HTTPS ពិតប្រាកដពី Render ជាមុន"; return@Button }
             working = true
             progress = 0.02f
             output = ""
@@ -87,25 +89,31 @@ fun VideoTranslatorScreen() {
             scope.launch {
                 try {
                     val jobId = withContext(Dispatchers.IO) {
-                        val mime = context.contentResolver.getType(selected) ?: "video/mp4"
-                        val body = object : RequestBody() {
-                            override fun contentType() = mime.toMediaType()
-                            override fun contentLength(): Long =
-                                context.contentResolver.query(selected, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-                                    if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else -1L
-                                } ?: -1L
-                            override fun writeTo(sink: okio.BufferedSink) {
-                                val input = context.contentResolver.openInputStream(selected) ?: throw IOException("មិនអាចអានឯកសារវីដេអូបាន")
-                                input.use { stream -> sink.writeAll(stream.source()) }
+                        val mime = context.contentResolver.getType(selected)
+                            ?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+                        val tempVideo = File.createTempFile("kung-sao-upload-", ".mp4", context.cacheDir)
+                        try {
+                            val input = context.contentResolver.openInputStream(selected)
+                                ?: throw IOException("Android មិនអាចអានវីដេអូនេះបាន។ សូមជ្រើសរើសវីដេអូម្តងទៀត។")
+                            input.use { source ->
+                                tempVideo.outputStream().use { target -> source.copyTo(target) }
                             }
-                        }
-                        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
-                            .addFormDataPart("video", name, body).build()
-                        val req = Request.Builder().url("$base/api/video/jobs").post(form).build()
-                        client.newCall(req).execute().use { response ->
-                            val txt = response.body?.string().orEmpty()
-                            if (!response.isSuccessful) throw IOException("Upload បរាជ័យ (HTTP ${response.code}): $txt")
-                            JSONObject(txt).optString("jobId").takeIf { it.isNotBlank() } ?: throw IOException("Server មិនបានផ្ដល់ Job ID")
+                            if (tempVideo.length() == 0L) throw IOException("ឯកសារវីដេអូទទេ ឬមិនអាចអានបាន")
+                            if (tempVideo.length() > 200L * 1024L * 1024L) {
+                                throw IOException("វីដេអូធំពេក។ Backend បច្ចុប្បន្នកំណត់អតិបរមា 200 MB")
+                            }
+                            val body = tempVideo.asRequestBody(mime.toMediaType())
+                            val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+                                .addFormDataPart("video", name, body).build()
+                            val req = Request.Builder().url("$base/api/video/jobs").post(form).build()
+                            client.newCall(req).execute().use { response ->
+                                val txt = response.body?.string().orEmpty()
+                                if (!response.isSuccessful) throw IOException("Upload បរាជ័យ (HTTP ${response.code}): $txt")
+                                JSONObject(txt).optString("jobId").takeIf { it.isNotBlank() }
+                                    ?: throw IOException("Server មិនបានផ្ដល់ Job ID")
+                            }
+                        } finally {
+                            tempVideo.delete()
                         }
                     }
                     status = "Upload រួចរាល់ • កំពុងបកប្រែ"
