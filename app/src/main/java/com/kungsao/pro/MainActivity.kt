@@ -48,7 +48,7 @@ fun VideoTranslatorScreen() {
     val scope = rememberCoroutineScope()
     var uri by remember { mutableStateOf<Uri?>(null) }
     var name by remember { mutableStateOf("មិនទាន់ជ្រើសរើសវីដេអូ") }
-    var server by remember { mutableStateOf("https://YOUR-RENDER-SERVICE.onrender.com") }
+    var server by remember { mutableStateOf("https://kung-sao-9-16-pro.onrender.com") }
     var status by remember { mutableStateOf("រង់ចាំវីដេអូ") }
     var output by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
@@ -63,7 +63,7 @@ fun VideoTranslatorScreen() {
                     if (it.moveToFirst()) it.getString(0) else null
                 }
             }.getOrNull() ?: picked.lastPathSegment ?: "video.mp4"
-            status = "បានជ្រើសរើសវីដេអូរួចរាល់"
+            status = "បានជ្រើសរើសវីដេអូរួចរាល់ • ត្រៀម Upload"
             output = ""
         }
     }
@@ -79,11 +79,11 @@ fun VideoTranslatorScreen() {
         Button(enabled = uri != null && !working, modifier = Modifier.fillMaxWidth(), onClick = {
             val selected = uri ?: return@Button
             val base = server.trim().trimEnd('/')
-            if (!base.startsWith("https://")) { status = "សូមបញ្ចូល HTTPS Server URL"; return@Button }
+            if (!base.startsWith("https://") || base.contains("YOUR-") || base.contains("YOUR_SERVER")) { status = "សូមបញ្ចូល URL Backend HTTPS ពិតប្រាកដ"; return@Button }
             working = true
             progress = 0.02f
             output = ""
-            status = "កំពុងបញ្ជូនវីដេអូទៅ Server…"
+            status = "កំពុងអានវីដេអូ និងបញ្ជូនទៅ Server… (សូមកុំបិទកម្មវិធី)"
             scope.launch {
                 try {
                     val jobId = withContext(Dispatchers.IO) {
@@ -104,7 +104,7 @@ fun VideoTranslatorScreen() {
                         val req = Request.Builder().url("$base/api/video/jobs").post(form).build()
                         client.newCall(req).execute().use { response ->
                             val txt = response.body?.string().orEmpty()
-                            if (!response.isSuccessful) throw IOException("Upload HTTP ${response.code}: $txt")
+                            if (!response.isSuccessful) throw IOException("Upload បរាជ័យ (HTTP ${response.code}): $txt")
                             JSONObject(txt).optString("jobId").takeIf { it.isNotBlank() } ?: throw IOException("Server មិនបានផ្ដល់ Job ID")
                         }
                     }
