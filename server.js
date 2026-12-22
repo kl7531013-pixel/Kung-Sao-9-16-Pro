@@ -8,6 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { EdgeTTS } from 'node-edge-tts';
+import ffmpegPath from 'ffmpeg-static';
 
 const app = express();
 app.use(cors());
@@ -50,6 +53,56 @@ function getAI() {
   const key = keys[keyCursor % keys.length];
   keyCursor++;
   return new GoogleGenAI({ apiKey: key });
+}
+
+
+function runFFmpeg(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk.toString(); if (stderr.length > 10000) stderr = stderr.slice(-10000); });
+    child.on('error', reject);
+    child.on('close', code => code === 0 ? resolve() : reject(new Error(`FFmpeg failed (${code}): ${stderr.slice(-2000)}`)));
+  });
+}
+
+async function createDubbedMp4(inputPath, segments, jobDir) {
+  const usable = (Array.isArray(segments) ? segments : []).filter(s =>
+    typeof s.khmer === 'string' && s.khmer.trim() && Number.isFinite(Number(s.start)) && Number(s.start) >= 0
+  ).slice(0, 100);
+  if (!usable.length) throw new Error('No Khmer dialogue segments available for dubbing');
+  const audios = [];
+  for (let i = 0; i < usable.length; i++) {
+    const segment = usable[i];
+    const female = String(segment.gender || '').toLowerCase() === 'female';
+    const tts = new EdgeTTS({
+      voice: female ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural',
+      lang: 'km-KH',
+      outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+      timeout: 60000
+    });
+    const audioPath = path.join(jobDir, `voice-${i}.mp3`);
+    await tts.ttsPromise(segment.khmer.trim(), audioPath);
+    if (!fs.existsSync(audioPath) || fs.statSync(audioPath).size < 100) {
+      throw new Error(`Khmer TTS returned empty audio for dialogue ${i + 1}`);
+    }
+    audios.push({ path: audioPath, start: Number(segment.start) });
+  }
+  const outputPath = path.join(jobDir, 'Kung-Sao-Khmer-Dubbed.mp4');
+  const args = ['-y', '-i', inputPath];
+  audios.forEach(a => args.push('-i', a.path));
+  const filters = ['[0:a]volume=0.16[original]'];
+  const labels = ['[original]'];
+  audios.forEach((a, i) => {
+    const ms = Math.round(a.start * 1000);
+    filters.push(`[${i + 1}:a]adelay=${ms}|${ms}[voice${i}]`);
+    labels.push(`[voice${i}]`);
+  });
+  filters.push(`${labels.join('')}amix=inputs=${labels.length}:duration=first:dropout_transition=0,alimiter=limit=0.95[aout]`);
+  args.push('-filter_complex', filters.join(';'), '-map', '0:v:0', '-map', '[aout]',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', outputPath);
+  await runFFmpeg(args);
+  return outputPath;
 }
 
 async function analyzeVideo(filePath, mimeType) {
@@ -230,12 +283,18 @@ app.post('/api/video/jobs', (req, res, next) => {
     );
 
     job.result = result;
+    job.progress = 50;
+    const jobDir = path.join(uploadDir, jobId);
+    fs.mkdirSync(jobDir, { recursive: true });
+    job.outputPath = await createDubbedMp4(req.file.path, result.segments, jobDir);
+    job.downloadUrl = `/api/video/jobs/${jobId}/download`;
     job.status = 'completed';
     job.progress = 100;
 
   } catch (error) {
     job.status = 'failed';
     job.error = error.message;
+    console.error('Video job failed:', error);
   } finally {
     try {
       fs.unlinkSync(req.file.path);
@@ -256,8 +315,17 @@ app.get('/api/video/jobs/:id', (req, res) => {
     status: job.status,
     progress: job.progress,
     error: job.error || null,
-    result: job.status === 'completed' ? job.result : null
+    result: job.status === 'completed' ? job.result : null,
+    downloadUrl: job.status === 'completed' ? job.downloadUrl : null
   });
+});
+
+app.get('/api/video/jobs/:id/download', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job || job.status !== 'completed' || !job.outputPath || !fs.existsSync(job.outputPath)) {
+    return res.status(404).json({ error: 'Dubbed MP4 is not ready or has expired' });
+  }
+  res.download(job.outputPath, 'Kung-Sao-Khmer-Dubbed.mp4');
 });
 
 // Remove old jobs from memory
